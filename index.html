@@ -318,11 +318,6 @@ details.more .inner { display: grid; gap: 14px; padding-top: 10px; }
         <input type="range" id="seek" min="0" max="96" step="0.25" value="0">
         <div class="meta"><span id="grooveTxt">Track 1 of 8</span><span id="timeTxt">0:00 / 2:53</span></div>
       </div>
-      <div>
-        <p class="panel-label" id="moodLabel">Mood</p>
-        <div class="moods" role="radiogroup" aria-labelledby="moodLabel" id="moods"></div>
-        <p class="hint small" id="moodBlurb" style="margin-top:8px"></p>
-      </div>
       <div class="focus">
         <button class="pill" type="button" id="focusBtn" aria-pressed="false" aria-describedby="focusHint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>Focus</button>
         <p class="hint small" id="focusHint">Plays calmly without stopping, for studying.</p>
@@ -344,6 +339,11 @@ details.more .inner { display: grid; gap: 14px; padding-top: 10px; }
         </div>
       </div>
       <canvas class="viz" id="viz" aria-hidden="true"></canvas>
+      <div>
+        <p class="panel-label" id="moodLabel">Mood</p>
+        <div class="moods" role="radiogroup" aria-labelledby="moodLabel" id="moods"></div>
+        <p class="hint small" id="moodBlurb" style="margin-top:8px"></p>
+      </div>
       <details class="more">
         <summary>Record settings</summary>
         <div class="inner">
