@@ -2033,7 +2033,7 @@ function frame(now) {
     if (S.playing && !S.needleDown && arrived && !S.holding && !dragArm && S.spin > rps() * .6) { S.armR = target; S.needleDown = true; startTransport(); $('#noteTxt').textContent = 'Playing'; $('#colorTxt').textContent = 'Listening to the groove…'; }
     if (S.needleDown) { S.spin = rps(); S.theta = thetaAt(A.ctx.currentTime); S.groove = grooveAt(S.theta); }
     else { const want = S.playing ? rps() : 0; S.spin += (want - S.spin) * (1 - Math.exp(-dt * (S.playing ? 5 : 1.6))); if (S.spin < .002) S.spin = 0; S.theta += S.spin * dt; }
-    drawDeck(); drawViz(); updateReadouts(now);
+    drawDeck(); recFrame(now); drawViz(); updateReadouts(now);
   }
   requestAnimationFrame(frame);
 }
@@ -2232,24 +2232,39 @@ async function copyText(t) { try { await navigator.clipboard.writeText(t); toast
 // ---------------------------------------------------------------- video recording
 const pickMime = list => (window.MediaRecorder && MediaRecorder.isTypeSupported) ? list.find(m => MediaRecorder.isTypeSupported(m)) || '' : '';
 let rec = null, take = null, recTick = null;
+const REC_PX = 720, recCv = mkCanvas(REC_PX), recCtx = recCv.getContext('2d');
+function recFrame(now, force) {
+  if (!rec || (!force && now - rec.lastF < 15.5)) return; // at most 60 a second, even on 120 Hz screens
+  rec.lastF = now; recCtx.imageSmoothingQuality = 'high';
+  recCtx.drawImage(deck, 0, 0, REC_PX, REC_PX);
+  if (rec.vtrack) rec.vtrack.requestFrame();
+}
 function startRec() {
   if (!window.MediaRecorder) { toast('This browser can’t record video. Try Safari or Chrome.'); return; }
   initAudio();
   const vMime = pickMime(['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']);
   const aMime = pickMime(['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']);
   const audioTracks = A.recDest.stream.getAudioTracks();
-  let vStream = null; try { vStream = deck.captureStream ? deck.captureStream(30) : null; } catch (e) {}
+  // Video comes from a separate 720px canvas fed at a steady 60 frames a second (see frame()),
+  // not straight from the on-screen record, which is larger and redraws at uneven times.
+  let vStream = null, vtrack = null;
+  try {
+    if (recCv.captureStream) {
+      vStream = recCv.captureStream(0); vtrack = vStream.getVideoTracks()[0];
+      if (!vtrack || typeof vtrack.requestFrame !== 'function') { vStream = recCv.captureStream(60); vtrack = null; }
+    }
+  } catch (e) { vStream = null; }
   const vTracks = vStream ? vStream.getVideoTracks() : [], chunksV = [], chunksA = [];
   let vr = null, ar = null;
   try {
-    if (vTracks.length) { vr = new MediaRecorder(new MediaStream([...vTracks, ...audioTracks]), vMime ? { mimeType: vMime, videoBitsPerSecond: 6e6 } : {}); vr.ondataavailable = e => e.data.size && chunksV.push(e.data); }
+    if (vTracks.length) { vr = new MediaRecorder(new MediaStream([...vTracks, ...audioTracks]), vMime ? { mimeType: vMime, videoBitsPerSecond: 5e6 } : {}); vr.ondataavailable = e => e.data.size && chunksV.push(e.data); }
     ar = new MediaRecorder(new MediaStream(audioTracks), aMime ? { mimeType: aMime } : {}); ar.ondataavailable = e => e.data.size && chunksA.push(e.data);
   } catch (e) { toast('Recording couldn’t start in this browser.'); return; }
   let pending = (vr ? 1 : 0) + 1;
   const done = () => { if (--pending) return; finishTake(vr && new Blob(chunksV, { type: vr.mimeType || vMime || 'video/webm' }), new Blob(chunksA, { type: ar.mimeType || aMime || 'audio/webm' })); };
   if (vr) vr.onstop = done; ar.onstop = done;
   vr?.start(1000); ar.start(1000);
-  rec = { vr, ar, t0: performance.now() };
+  rec = { vr, ar, vtrack, t0: performance.now(), lastF: 0 }; recFrame(performance.now(), true);
   $('#recRow').classList.add('recording');
   const upd = () => { $('#recLabel').textContent = 'Stop recording ' + fmtTime((performance.now() - rec.t0) / 1000); };
   upd(); recTick = setInterval(upd, 500);
