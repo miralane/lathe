@@ -1228,10 +1228,17 @@ async function recognize(canvas) {
   const { image_embeds } = await model(await processor(img));
   const e = image_embeds.data; let s = 0; for (const x of e) s += x * x; s = Math.sqrt(s);
   const sims = subjectVectors().map(({ id, v }) => { let d = 0; for (let k = 0; k < v.length; k++) d += v[k] * e[k] / s; return { id, d }; });
-  const mx = Math.max(...sims.map(x => x.d)), ex = sims.map(x => Math.exp((x.d - mx) * 100)), tot = ex.reduce((a, b) => a + b, 0);
-  const best = sims.map((x, i) => ({ id: x.id, p: ex[i] / tot })).sort((a, b) => b.p - a.p)[0];
-  return best.p >= .3 ? { id: best.id, conf: Math.round(best.p * 100) / 100 } : { id: null };
+  // Artwork nearly always reads as "a painting", which says nothing about what's in it.
+  // So look for what's painted first, and fall back to "painting" only when nothing is clear.
+  const pick = list => {
+    const mx = Math.max(...list.map(x => x.d)), ex = list.map(x => Math.exp((x.d - mx) * 100)), tot = ex.reduce((a, b) => a + b, 0);
+    return list.map((x, i) => ({ id: x.id, p: ex[i] / tot })).sort((a, b) => b.p - a.p)[0];
+  };
+  for (const best of [pick(sims.filter(x => !MEDIUMS.has(x.id))), pick(sims)])
+    if (best.p >= .3) return { id: best.id, conf: Math.round(best.p * 100) / 100, v: 2 };
+  return { id: null, v: 2 };
 }
+const MEDIUMS = new Set(['painting']);
 
 // ================================================================ picture recipes
 // A recipe is a written description of a piece of music plus the settings that play it.
@@ -1271,7 +1278,17 @@ function makeRecipes(c, subject) {
   const colorLeads = gray ? ['felt', 'epiano'] : warm ? ['nylon', 'marimba'] : cool ? ['glass', 'kalimba'] : green ? ['kalimba', 'harp'] : ['epiano', 'vibes'];
   const leads = sub ? sub.leads : colorLeads;
   const texture = sub ? sub.texture || null : null;
-  const word = sub ? sub.word : cap(colorWord(t.hue, t.sat, t.L));
+  // Words from the picture: what's in it, its color, and its light and texture.
+  // A medium like "painting" says nothing about the picture, so it never names a mood.
+  const subWord = sub && !MEDIUMS.has(subject.id) ? sub.word : null;
+  const hueWord = cap(colorWord(t.hue, t.sat, t.L));
+  const COLOR_WORDS = { black: ['Ink', 'Onyx'], white: ['Snow', 'Pearl'], gray: ['Slate', 'Ash', 'Silver'], 'deep red': ['Garnet', 'Wine'], red: ['Coral', 'Poppy', 'Ruby'], brown: ['Umber', 'Cocoa'], amber: ['Amber', 'Honey', 'Apricot'], olive: ['Moss', 'Olive'], gold: ['Gold', 'Saffron', 'Marigold'], chartreuse: ['Lime', 'Fern'], green: ['Jade', 'Sage', 'Willow'], teal: ['Lagoon', 'Teal', 'Seaglass'], blue: ['Cobalt', 'Indigo', 'Azure'], violet: ['Violet', 'Lilac', 'Plum'], pink: ['Rose', 'Blush', 'Peony'] };
+  const LIGHT_WORDS = t.L > .62 ? ['Daylight', 'Pale', 'Morning'] : t.L < .32 ? ['Midnight', 'Shadow', 'Twilight'] : ['Hazy', 'Velvet', 'Mellow'];
+  const TEXTURE_WORDS = t.busy > .5 ? ['Brushstroke', 'Scattered', 'Flicker'] : ['Silk', 'Still', 'Quiet'];
+  const pickW = (arr, k) => arr[Math.floor((t.hue * 97 + t.L * 31 + t.busy * 17 + k * 7) * 10) % arr.length];
+  const colorName = pickW(COLOR_WORDS[colorWord(t.hue, t.sat, t.L)] || [hueWord], 0);
+  const words = [subWord || pickW(TEXTURE_WORDS, 1), colorName, pickW(t.busy > .75 ? TEXTURE_WORDS : LIGHT_WORDS, 2)];
+  if (words[2] === words[0]) words[2] = pickW(LIGHT_WORDS, 3);
   const feel = `${bright ? 'Bright' : 'Dusky'} and ${warm ? 'warm' : cool ? 'cool' : 'soft'}`;
   const modeWord = { major: 'major', lydian: 'lydian, floating', dorian: 'dorian, gently minor', aeolian: 'minor' }[modeName];
   const withTex = tex => (tex ? ` With ${TEXTURES[tex]}.` : '');
@@ -1280,14 +1297,36 @@ function makeRecipes(c, subject) {
   const danceLead = leads[1] !== leads[0] ? leads[1] : 'marimba';
   const heard = [sub ? sub.said : 'no clear subject', `${colorWord(t.hue, t.sat, t.L)} colors`, t.busy > .5 ? 'lots of texture' : 'smooth texture'];
   const base = { root, mode: modeName, keyName, heard: `Heard in your picture: ${heard.join(', ')}.` };
-  const list = [
-    { ...base, id: 'r0', kind: 'song', name: `${word} Song`, lead: leads[0], pad: !bright ? 'strings' : cool ? 'air' : 'warm', bass: 'round', rhythm: null, texture, N: energy > .72 ? 16 : 8, density: energy > .72 ? .32 : .3, rev: 1, dly: .7, prog: 'prog',
-      text: `${feel}. ${cap(LEADS[leads[0]])} over ${!bright ? PADS.strings : cool ? PADS.air : PADS.warm}, in ${keyName} ${modeWord}, ${energy > .72 ? 'light and quick' : 'slow and spacious'}.${withTex(texture)}` },
-    { ...base, id: 'r1', kind: 'dream', name: `${word} Dream`, lead: dreamLead, pad: bright ? 'air' : 'strings', bass: null, rhythm: null, texture, N: 8, density: .24, rev: 1.25, dly: .9, prog: 'dream',
-      text: `Softer and dreamier. ${cap(LEADS[dreamLead])} drifting over ${bright ? PADS.air : PADS.strings}, in ${keyName} ${modeWord}, very slow with lots of space.${withTex(texture)}` },
-    { ...base, id: 'r2', kind: 'dance', name: `${word} Dance`, lead: danceLead, pad: bright ? null : 'warm', bass: 'plucked', rhythm: energy < .4 ? 'shaker' : 'soft', texture: null, N: 16, density: .36, rev: .7, dly: .6, prog: 'prog',
-      text: `Livelier. ${cap(LEADS[danceLead])} with a plucked bass and ${energy < .4 ? 'a light shaker' : 'a soft beat'}, in ${keyName} ${modeWord}, bouncy but gentle.` },
-  ];
+  const where = `in ${keyName} ${modeWord}`;
+  // Three moods, each chosen from a few kinds by the picture: a quiet one, a middle one, a lively one.
+  const quiet = gray ? 'hymn' : t.L < .36 ? 'nocturne' : warm && bright ? 'lullaby' : 'reverie';
+  const middle = t.busy > .75 || (t.spread > .45 && bright) ? 'drift' : t.sat > .6 && t.L > .3 ? 'glow' : t.L < .42 ? 'ballad' : 'song';
+  const lively = energy > .62 ? 'dance' : energy > .42 ? 'skip' : 'stroll';
+  const KINDS = {
+    hymn: { lead: 'felt', pad: 'organ', bass: null, rhythm: null, texture, N: 8, density: .22, rev: 1.3, dly: .8, prog: 'dream',
+      text: `Still and plain. ${cap(LEADS.felt)} over ${PADS.organ}, ${where}, very slow.${withTex(texture)}` },
+    nocturne: { lead: dreamLead === 'glass' ? 'felt' : dreamLead, pad: 'strings', bass: 'round', rhythm: null, texture, N: 8, density: .24, rev: 1.3, dly: .9, prog: 'dream',
+      text: `Night music. ${cap(LEADS[dreamLead === 'glass' ? 'felt' : dreamLead])} over ${PADS.strings}, ${where}, slow and low.${withTex(texture)}` },
+    lullaby: { lead: leads.includes('musicbox') ? 'musicbox' : 'harp', pad: 'warm', bass: null, rhythm: null, texture, N: 8, density: .26, rev: 1.1, dly: .8, prog: 'prog',
+      text: `Soft and close. ${cap(LEADS[leads.includes('musicbox') ? 'musicbox' : 'harp'])} over ${PADS.warm}, ${where}, rocking gently.${withTex(texture)}` },
+    reverie: { lead: dreamLead, pad: 'air', bass: null, rhythm: null, texture, N: 8, density: .24, rev: 1.25, dly: .9, prog: 'dream',
+      text: `Floating and far away. ${cap(LEADS[dreamLead])} drifting over ${PADS.air}, ${where}, lots of space.${withTex(texture)}` },
+    glow: { lead: leads[0], pad: 'warm', bass: 'round', rhythm: null, texture, N: 8, density: .32, rev: 1, dly: .7, prog: 'prog',
+      text: `${feel} and glowing. ${cap(LEADS[leads[0]])} over ${PADS.warm}, ${where}, open and singing.${withTex(texture)}` },
+    drift: { lead: leads[0], pad: 'air', bass: 'round', rhythm: null, texture, N: 16, density: .26, rev: 1.1, dly: .8, prog: 'dream',
+      text: `${feel}, many small notes. ${cap(LEADS[leads[0]])} scattered over ${PADS.air}, ${where}, unhurried.${withTex(texture)}` },
+    ballad: { lead: leads[0], pad: 'strings', bass: 'round', rhythm: null, texture, N: 8, density: .3, rev: 1, dly: .7, prog: 'prog',
+      text: `${feel}. ${cap(LEADS[leads[0]])} over ${PADS.strings}, ${where}, slow and tender.${withTex(texture)}` },
+    song: { lead: leads[0], pad: cool ? 'air' : 'warm', bass: 'round', rhythm: null, texture, N: 8, density: .3, rev: 1, dly: .7, prog: 'prog',
+      text: `${feel}. ${cap(LEADS[leads[0]])} over ${cool ? PADS.air : PADS.warm}, ${where}, a simple tune.${withTex(texture)}` },
+    stroll: { lead: danceLead, pad: 'warm', bass: 'plucked', rhythm: 'shaker', texture: null, N: 8, density: .3, rev: .8, dly: .6, prog: 'prog',
+      text: `An easy walk. ${cap(LEADS[danceLead])} with a plucked bass and a light shaker, ${where}, unhurried.` },
+    skip: { lead: danceLead, pad: bright ? null : 'warm', bass: 'plucked', rhythm: 'shaker', texture: null, N: 16, density: .34, rev: .7, dly: .6, prog: 'prog',
+      text: `Light on its feet. ${cap(LEADS[danceLead])} with a plucked bass and a light shaker, ${where}, skipping along.` },
+    dance: { lead: danceLead, pad: bright ? null : 'warm', bass: 'plucked', rhythm: 'soft', texture: null, N: 16, density: .36, rev: .7, dly: .6, prog: 'prog',
+      text: `Livelier. ${cap(LEADS[danceLead])} with a plucked bass and a soft beat, ${where}, bouncy but gentle.` },
+  };
+  const list = [quiet, middle, lively].map((kind, i) => ({ ...base, ...KINDS[kind], id: 'r' + i, kind, name: `${words[i]} ${cap(kind)}` }));
   const hues = [0, -18, 22];
   list.forEach((r, i) => { r.color = gray ? ['#d6d6cf', '#e2e1db', '#cbcac2'][i] : `hsl(${Math.round(deg + hues[i] + 360) % 360} ${[62, 48, 70][i]}% ${[80, 86, 76][i]}%)`; });
   return list;
@@ -1577,7 +1616,8 @@ async function openRecord(r, opts = {}) {
   S.polar = buildPolar(song, { cx: song.width / 2, cy: song.height / 2, rOut, rIn: rOut * r.label });
   if (!r.tint || !r.tintInk) { const t = tintFor(S.faceSrc); r.tint = r.tint || t.tint; r.tintInk = t.ink; }
   S.tint = r.tint; S.tintInk = r.tintInk;
-  const known = r.subject !== undefined || r.sample || r.shared || inArtifact;
+  // Records tagged "painting" before the subject check looked past the medium get one more look
+  const known = (r.subject !== undefined && !(r.subject && r.subject.id === 'painting' && !r.subject.v)) || r.sample || r.shared || inArtifact;
   installRecipes(known ? makeRecipes(song, r.subject || null) : []);
   S.mood = MOODS[r.mood] ? r.mood : 'overtone'; S.rpm = r.rpm === 45 ? 45 : 100 / 3; S.transpose = r.rpm === 45 ? 12 * Math.log2(1.35) : 0;
   S.groove = 0; S.atRest = true; S.armR = REST; S.theta = 0; S.spin = 0; S.color = [60, 60, 60];
@@ -1602,6 +1642,7 @@ async function lookAtOldRecord(r, song) {
   r.subject = await subjectFor(r.faceCanvas || song); saveRec(r);
   if (S.rec !== r) return;
   installRecipes(makeRecipes(song, r.subject)); renderRecipeRow(false);
+  if (MOODS[S.mood] && /^r[0-2]$/.test(S.mood)) { r.moodName = MOODS[S.mood].label; $('#mood-' + S.mood).checked = true; saveRec(r); }
 }
 async function subjectFor(canvas) {
   if (inArtifact) return { id: null };
@@ -2206,13 +2247,22 @@ $('#file').addEventListener('change', async e => {
 
 // ================================================================ boot
 new ResizeObserver(() => layout()).observe(document.body);
+// Recipe names come from the picture; bring saved records' tile names up to date with the current recipes
+async function refreshRecipeNames() {
+  let changed = false;
+  for (const r of RECS) {
+    const m = /^r([0-2])$/.exec(r.mood || ''); if (!m) continue;
+    try { const nm = makeRecipes(await decodeImage(r.song), r.subject || null)[+m[1]].name; if (nm !== r.moodName) { r.moodName = nm; saveRec(r); changed = true; } } catch (e) {}
+  }
+  if (changed && S.view === 'crate') renderCrate();
+}
 // Sample records from Mira's artwork (SAMPLE_ART). Each opens on its own picture recipe.
 async function makeSamples() {
   for (const d of SAMPLE_ART) {
     try {
       const src = await decodeImage(d.src), circle = { cx: src.width / 2, cy: src.height / 2, r: src.width / 2 / SQ, label: LABEL };
       const face = prepRecord(src, circle, false), t = tintFor(face);
-      SAMPLES.push({ id: 's-' + d.name, name: d.name, subject: { id: d.subject || null, conf: null }, mood: 'r0', moodName: d.subject && SUBJECTS[d.subject] ? `${SUBJECTS[d.subject].word} Song` : '', rpm: 33, label: LABEL, circle, detail: false, sample: true, created: 0, tint: t.tint, tintInk: t.ink, faceCanvas: face, origCanvas: src, song: makeSong(face) });
+      SAMPLES.push({ id: 's-' + d.name, name: d.name, subject: { id: d.subject || null, conf: null }, mood: 'r0', moodName: makeRecipes(face, { id: d.subject || null })[0].name, rpm: 33, label: LABEL, circle, detail: false, sample: true, created: 0, tint: t.tint, tintInk: t.ink, faceCanvas: face, origCanvas: src, song: makeSong(face) });
     } catch (e) {}
   }
 }
@@ -2222,10 +2272,11 @@ requestAnimationFrame(frame);
   await makeSamples();
   RECS = (await dbAll()).sort((a, b) => b.created - a.created);
   renderCrate();
+  refreshRecipeNames();
   const shared = parseLink(location.hash);
   if (shared) { try { await openRecord(shared, { noPush: true }); history.replaceState({ v: 'player' }, ''); history.pushState({ v: 'player' }, ''); } catch (e) { toast('That link looks incomplete. Ask for it again.'); } }
 })();
-window.__lathe = { S, sch, MOODS, recognize, makeRecipes, CAM, shoot, show, enterCrop, get A() { return A; }, get RECS() { return RECS; }, songLink, parseLink, openRecord };
+window.__lathe = { S, sch, MOODS, recognize, makeRecipes, pictureTraits, CAM, shoot, show, enterCrop, get A() { return A; }, get RECS() { return RECS; }, songLink, parseLink, openRecord };
 
 })();
 </script>
