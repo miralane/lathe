@@ -384,7 +384,7 @@ details.more .inner { display: grid; gap: 14px; padding-top: 10px; }
       <div id="take" hidden style="display:grid;gap:10px">
         <video id="takeVideo" controls playsinline></video>
         <div class="row">
-          <button class="pill dark" type="button" id="shareVideoBtn">Share video</button>
+          <button class="pill dark" type="button" id="shareVideoBtn">Save video</button>
           <button class="pill" type="button" id="saveAudioBtn">Save sound only</button>
           <button class="pill" type="button" id="discardBtn">Discard</button>
         </div>
@@ -2280,14 +2280,13 @@ function finishTake(video, audio) {
   if (take?.url) URL.revokeObjectURL(take.url);
   take = { video, audio, url: URL.createObjectURL(video || audio) };
   $('#takeVideo').src = take.url; $('#take').hidden = false;
-  const canShareFiles = !!(navigator.canShare && video && navigator.canShare({ files: [new File([video], 'x.mp4', { type: video.type })] }));
-  $('#shareVideoBtn').textContent = canShareFiles && !inArtifact ? 'Share video' : 'Save video';
+  $('#shareVideoBtn').textContent = 'Save video';
   $('#shareVideoBtn').hidden = !video;
   armDiscard(false); say('Recording finished.');
 }
 const ext = (blob, kind) => (blob.type || '').includes('mp4') ? (kind === 'audio' && !inArtifact ? 'm4a' : 'mp4') : 'webm';
 $('#recBtn').addEventListener('click', () => (rec ? stopRec() : startRec()));
-$('#shareVideoBtn').addEventListener('click', () => take?.video && saveBlob(take.video, `${slug()}.${ext(take.video, 'video')}`, { share: true }));
+$('#shareVideoBtn').addEventListener('click', () => take?.video && saveBlob(take.video, `${slug()}.${ext(take.video, 'video')}`)); // phones: opens the menu with Save Video; computers: downloads
 $('#saveAudioBtn').addEventListener('click', () => take?.audio && saveBlob(take.audio, `${slug()}.${ext(take.audio, 'audio')}`));
 let discardArmed = false, discardTimer;
 function armDiscard(on) { discardArmed = on; $('#discardBtn').textContent = on ? 'Tap again to discard' : 'Discard'; clearTimeout(discardTimer); if (on) discardTimer = setTimeout(() => armDiscard(false), 4000); }
