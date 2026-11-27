@@ -871,7 +871,7 @@ async function magPhrases(P) {
     const model = await magModel(), tf = window.mm.tf || window.tf, D = model.zDims || 256;
     const z = tf.tensor2d(magLatents(P, D), [TRACKS * PHRASES_PER_TRACK, D]);
     let seqs; try { seqs = await model.decode(z); } finally { z.dispose(); }
-    P.mag = seqs.map(seqSteps);
+    P.mag = seqs.map(sq => tidyPhrase(seqSteps(sq)));
     return P.mag;
   })();
   P.magP.catch(() => { P.magP = null; });
@@ -882,6 +882,19 @@ function seqSteps(sq) {
   const steps = Array.from({ length: PHRASE_STEPS }, () => []);
   for (const n of sq.notes || []) { const k = n.quantizedStartStep | 0; if (k < PHRASE_STEPS) steps[k].push({ pitch: n.pitch, len: Math.max(1, (n.quantizedEndStep | 0) - k) }); }
   return steps;
+}
+// The model sometimes repeats one note on every sixteenth (it sounds like jangling) or runs quick
+// notes together. Join repeated notes into one held note, and never allow two sixteenths in a row.
+function tidyPhrase(steps) {
+  const out = [];
+  steps.forEach((st, k) => st.forEach(n => {
+    const prev = out[out.length - 1];
+    if (prev && n.pitch === prev.pitch && k <= prev.k + prev.len + 1) { prev.len = k + n.len - prev.k; return; }
+    if (prev && n.len === 1 && prev.len === 1 && k === prev.k + 1) { prev.len = 2; return; }
+    out.push({ k, pitch: n.pitch, len: n.len });
+  }));
+  const res = Array.from({ length: PHRASE_STEPS }, () => []); for (const n of out) res[n.k].push({ pitch: n.pitch, len: n.len });
+  return res;
 }
 // Woodland melodies: MusicVAE can't be given a starting phrase, but it can be steered. These slow,
 // spare flute-like phrases (long held notes, rests, small steps) are placed on the model's melody map,
