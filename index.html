@@ -8,11 +8,11 @@
 <meta property="og:description" content="Point your camera at anything. Lathe cuts the circle into a record you can play, loop and share.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://miralane.github.io/lathe/">
-<meta property="og:image" content="https://miralane.github.io/lathe/share.jpg?v=3">
+<meta property="og:image" content="https://miralane.github.io/lathe/share.jpg?v=4">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Lathe: cut a record from anything. Four sample records: an eye, a blood orange, blue agate and a sunflower.">
-<meta name="twitter:image" content="https://miralane.github.io/lathe/share.jpg?v=3">
+<meta name="twitter:image" content="https://miralane.github.io/lathe/share.jpg?v=4">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23111'/%3E%3Ccircle cx='32' cy='32' r='14' fill='%23fbec63'/%3E%3Ccircle cx='32' cy='32' r='2.5' fill='%23e6e6e2'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#e6e6e2">
@@ -89,8 +89,9 @@ button { font: inherit; color: inherit; }
 }
 .tile:hover { transform: translateY(-2px); }
 .tile:active { transform: scale(.98); }
-.t1 { font: 700 1.08rem/1 var(--font-display); letter-spacing: -.02em; overflow-wrap: anywhere; }
-.t2 { font: 700 1.08rem/1 var(--font-display); letter-spacing: -.02em; color: rgba(17,17,17,.38); }
+/* one line each, so every record sits at the same height and full size; long names end in "…" */
+.t1, .t2 { font: 700 1.08rem/1.1 var(--font-display); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t2 { color: rgba(17,17,17,.38); }
 .tile .art { flex: 1; display: grid; place-items: center; min-height: 0; padding: 8px 0; }
 .tile canvas.thumb { width: 82%; max-width: 100%; aspect-ratio: 1; }
 .tile .cap { margin-top: auto; }
@@ -1757,6 +1758,7 @@ function tileFor(rec) {
   const art = document.createElement('span'); art.className = 'art'; const cv = document.createElement('canvas'); cv.className = 'thumb'; art.append(cv);
   const cp = document.createElement('span'); cp.className = 'cap';
   cp.textContent = rec.sample ? `Sample · ${rec.rpm === 45 ? '45' : '33⅓'}` : new Date(rec.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  b.title = `${rec.name} · ${t2.textContent}`; // full text on hover when it's cut short
   b.append(t1, t2, art, cp);
   b.setAttribute('aria-label', `${rec.name}, ${rec.moodName || MOODS[rec.mood]?.label || ''}. Open record.`);
   decodeImage(rec.song).then(img => drawThumb(cv, img, rec.label)).catch(() => {});
