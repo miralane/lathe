@@ -48,7 +48,7 @@
 html { background: var(--bg); }
 body {
   background: var(--tint); color: var(--ink);
-  font: 16px/1.45 var(--font-body);
+  font: 16px/1.32 var(--font-body);
   padding-left: max(18px, env(safe-area-inset-left, 0px));
   padding-right: max(18px, env(safe-area-inset-right, 0px));
   padding-block: 14px 48px;
@@ -61,9 +61,9 @@ button { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
 
 /* type */
-.mega { font: 800 clamp(3rem, 12vw, 6.4rem)/.9 var(--font-display); letter-spacing: -.055em; margin: 0; text-wrap: balance; }
+.mega { font: 800 clamp(3rem, 12vw, 6.4rem)/.84 var(--font-display); letter-spacing: -.055em; margin: 0; text-wrap: balance; }
 .mega span { display: block; color: var(--ink-2); }
-.title { font: 800 clamp(2.3rem, 8.5vw, 4.2rem)/.92 var(--font-display); letter-spacing: -.05em; margin: 0; overflow-wrap: anywhere; }
+.title { font: 800 clamp(2.3rem, 8.5vw, 4.2rem)/.86 var(--font-display); letter-spacing: -.05em; margin: 0; overflow-wrap: anywhere; }
 .title span { display: block; color: var(--tint-ink); }
 .lede { max-width: 34ch; color: #55554f; font-size: 1.02rem; margin: 18px 0 0; }
 .sec { display: flex; align-items: baseline; gap: 4px; font: 700 1.2rem var(--font-display); letter-spacing: -.02em; margin: 36px 0 12px; }
@@ -84,8 +84,8 @@ button { font: inherit; color: inherit; }
 }
 .tile:hover { transform: translateY(-2px); }
 .tile:active { transform: scale(.98); }
-.t1 { font: 700 1.08rem/1.1 var(--font-display); letter-spacing: -.02em; overflow-wrap: anywhere; }
-.t2 { font: 700 1.08rem/1.1 var(--font-display); letter-spacing: -.02em; color: rgba(17,17,17,.38); }
+.t1 { font: 700 1.08rem/1 var(--font-display); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.t2 { font: 700 1.08rem/1 var(--font-display); letter-spacing: -.02em; color: rgba(17,17,17,.38); }
 .tile .art { flex: 1; display: grid; place-items: center; min-height: 0; padding: 8px 0; }
 .tile canvas.thumb { width: 82%; max-width: 100%; aspect-ratio: 1; }
 .tile .cap { margin-top: auto; }
@@ -144,7 +144,7 @@ input[type=range] { width: 100%; accent-color: var(--ink); min-height: 28px; }
 .mood-group { font: 600 .74rem var(--font-body); color: rgba(17,17,17,.55); margin: 6px 0 2px; }
 @media (max-width: 420px) { .mood-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .moods input { position: absolute; opacity: 0; pointer-events: none; }
-.moods label { display: flex; flex-direction: column; justify-content: space-between; min-height: 64px; padding: 9px 10px; border-radius: 14px; background: var(--m); cursor: pointer; font: 700 .9rem/1.1 var(--font-display); letter-spacing: -.01em; box-shadow: inset 0 0 0 1.5px rgba(17,17,17,.14); }
+.moods label { display: flex; flex-direction: column; justify-content: space-between; min-height: 64px; padding: 9px 10px; border-radius: 14px; background: var(--m); cursor: pointer; font: 700 .9rem/1 var(--font-display); letter-spacing: -.01em; box-shadow: inset 0 0 0 1.5px rgba(17,17,17,.14); }
 .moods label i { width: 14px; height: 14px; border-radius: 50%; background: rgba(17,17,17,.18); font-style: normal; }
 .mood-row input:checked + label { box-shadow: inset 0 0 0 3px var(--ink); }
 .mood-row input:checked + label i { background: var(--ink); }
@@ -170,7 +170,7 @@ details.more .inner { display: grid; gap: 14px; padding-top: 10px; }
 .sheet-back { position: fixed; inset: 0; background: rgba(17,17,17,.35); z-index: 30; display: grid; align-items: end; justify-items: center; }
 .sheet { width: min(560px, 100%); max-height: 92vh; overflow: auto; background: var(--bg); border-radius: 26px 26px 0 0; padding: 20px max(18px, env(safe-area-inset-left, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 18px; }
 @media (min-width: 700px) { .sheet-back { align-items: center; } .sheet { border-radius: 26px; } }
-.sheet h2 { font: 800 2rem/.95 var(--font-display); letter-spacing: -.045em; margin: 0; }
+.sheet h2 { font: 800 2rem/.88 var(--font-display); letter-spacing: -.045em; margin: 0; }
 .sheet h2 span { display: block; color: var(--ink-2); }
 .opt { background: var(--white); border-radius: 18px; padding: 16px; display: grid; gap: 10px; }
 .opt h3 { margin: 0; font: 700 1.1rem var(--font-display); letter-spacing: -.02em; }
