@@ -190,6 +190,12 @@ details.more .inner { display: grid; gap: 14px; padding-top: 10px; }
 .foot { text-align: left; color: rgba(17,17,17,.45); font-size: .82rem; margin-top: 40px; }
 @media (prefers-reduced-motion: reduce) { .tile, body { transition: none; } .recording .rec-dot { animation: none; } }
 
+/* Focus: a calm, endless way to play any mood */
+.focus { display: grid; gap: 8px; justify-items: start; }
+.focus .hint { margin: 0; }
+.focus-opts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.focus-opts[hidden] { display: none; }
+
 </style>
 <!-- ============ CRATE (home) ============ -->
 <main class="view" id="crateView">
@@ -317,6 +323,19 @@ details.more .inner { display: grid; gap: 14px; padding-top: 10px; }
         <div class="moods" role="radiogroup" aria-labelledby="moodLabel" id="moods"></div>
         <p class="hint small" id="moodBlurb" style="margin-top:8px"></p>
       </div>
+      <div class="focus">
+        <button class="pill" type="button" id="focusBtn" aria-pressed="false" aria-describedby="focusHint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>Focus</button>
+        <p class="hint small" id="focusHint">Plays calmly without stopping, for studying.</p>
+        <div class="focus-opts" id="focusOpts" hidden>
+          <button class="pill" type="button" id="noiseBtn" aria-pressed="false">Soft noise</button>
+          <button class="pill" type="button" id="beatsBtn" aria-pressed="false">Binaural beats</button>
+          <div class="seg" role="radiogroup" aria-label="Focus timer">
+            <input type="radio" name="ftimer" id="ft0" value="0" checked><label for="ft0">No timer</label>
+            <input type="radio" name="ftimer" id="ft25" value="25"><label for="ft25">25 min</label>
+            <input type="radio" name="ftimer" id="ft50" value="50"><label for="ft50">50 min</label>
+          </div>
+        </div>
+      </div>
       <div class="needle">
         <div class="swatch" id="swatch"></div>
         <div style="min-width:0">
@@ -405,6 +424,7 @@ const S = {
   groove: 0, armR: REST, theta: 0, spin: 0,
   mood: 'overtone', color: [60, 60, 60], aligning: false,
   volume: 0.8, crackle: 0.3, tint: '#e6e6e2',
+  focus: false, focusNoise: true, focusBeats: false, focusMins: 0, focusLeft: 0,
 };
 const rps = () => S.rpm / 60;
 const sideSeconds = () => GROOVES / rps();
@@ -623,7 +643,7 @@ function initAudio() {
   // tape-ish wobble shared by pads
   const wob = ctx.createOscillator(); wob.frequency.value = .27; const wobGain = ctx.createGain(); wobGain.gain.value = 7; wob.connect(wobGain); wob.start();
   const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); { const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-  A = { ctx, master, outVol, analyser, recDest, dry, rev, dlyIn, dly, dlyFb, crkGain, wobGain, noise, ks: new Map(), shapers: new Map() };
+  A = { ctx, comp, master, outVol, analyser, recDest, dry, rev, dlyIn, dly, dlyFb, crkGain, wobGain, noise, ks: new Map(), shapers: new Map() };
   return A;
 }
 function makeIR(ctx, dur, decay) {
@@ -715,6 +735,7 @@ function noiseHit(t, { type = 'highpass', freq = 7000, q = .7, d = .05, vel = .5
   s.start(t, Math.random() * .5); s.stop(t + d + .05); route(g, { pan, rev, dly });
 }
 function kick(t, vel = .8) {
+  if (S.focus) return; // Focus: no beats
   const { ctx } = A, o = ctx.createOscillator(), g = envGain(t, .002, vel * .9, .38);
   o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + .12);
   o.connect(g); o.start(t); o.stop(t + .45); route(g, { rev: .02 });
@@ -1155,7 +1176,7 @@ function tick() {
 }
 function doStep(t, th, g, s, gs, N) {
   const m = mood();
-  if (g >= GROOVES && S.repeat) {
+  if (g >= GROOVES && (S.repeat || S.focus)) {
     // auto-repeat: like a repeat button on a deck, the arm lifts and goes back to the first groove
     if (sch.endAt == null) { sch.endAt = t; padStop(t, 1.5); setTimeout(repeatSide, Math.max(0, (t - A.ctx.currentTime) * 1000)); }
     return;
@@ -1185,6 +1206,54 @@ function doStep(t, th, g, s, gs, N) {
   uiQueue.push({ t, rgb: st.rgb, L: st.raw, hue: st.hue, sat: st.sat, label });
 }
 
+
+// ---------------------------------------------------------------- Focus
+// Focus keeps any mood calm and endless for studying: the side repeats, beats and bird calls drop out,
+// melodies stay in a narrower range, and the compressor evens out loud and quiet moments.
+// Two optional layers run underneath, separate from the record: soft brown noise, and binaural beats
+// (a slightly different tone in each ear; the difference is heard as a slow pulse; headphones only).
+const FOCUS_BEAT_HZ = 10;
+const F = { noise: null, beats: null };
+function brownNoise(ctx) {
+  const len = ctx.sampleRate * 6, b = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let last = 0; for (let i = 0; i < len; i++) { last = (last + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; } }
+  return b;
+}
+function focusCarrier() {
+  const r = MOODS[S.mood] && MOODS[S.mood].recipe; let f = mtof(r ? r.root : 57);
+  while (f < 150) f *= 2; while (f > 300) f /= 2; return f;
+}
+function layerOn(make, gain, fadeIn) {
+  const { ctx } = A, g = ctx.createGain(), t = ctx.currentTime;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + fadeIn); g.connect(A.master);
+  return { g, srcs: make(g) };
+}
+function layerOff(L) {
+  if (!L) return; const t = A.ctx.currentTime;
+  L.g.gain.cancelScheduledValues(t); L.g.gain.setValueAtTime(L.g.gain.value, t); L.g.gain.linearRampToValueAtTime(0.0001, t + 1.5);
+  for (const s of L.srcs) { try { s.stop(t + 1.6); } catch (e) {} }
+}
+function focusSync() {
+  if (!A) return;
+  const { ctx, comp } = A, t = ctx.currentTime, on = S.focus, live = on && S.playing;
+  comp.threshold.setTargetAtTime(on ? -30 : -16, t, .3); comp.ratio.setTargetAtTime(on ? 5 : 3.5, t, .3); comp.knee.setTargetAtTime(on ? 20 : 14, t, .3);
+  A.master.gain.setTargetAtTime(on ? .8 : .85, t, .3); // make up for the extra evening-out
+  const fading = on && S.focusMins && S.playing && S.focusLeft <= 8; // the timer's last seconds fade out
+  if (!fading) { A.outVol.gain.cancelScheduledValues(t); A.outVol.gain.setTargetAtTime(S.volume, t + (S.playing ? 0 : 1.7), .2); }
+  if (live && S.focusNoise && !F.noise) {
+    A.brown = A.brown || brownNoise(ctx);
+    F.noise = layerOn(g => { const s = ctx.createBufferSource(); s.buffer = A.brown; s.loop = true; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 650; s.connect(lp); lp.connect(g); s.start(); return [s]; }, .09, 3);
+  } else if (!(live && S.focusNoise) && F.noise) { layerOff(F.noise); F.noise = null; }
+  const carrier = focusCarrier();
+  if (F.beats && F.beats.carrier !== carrier) { layerOff(F.beats); F.beats = null; }
+  if (live && S.focusBeats && !F.beats) {
+    F.beats = layerOn(g => {
+      const m = ctx.createChannelMerger(2); m.connect(g);
+      return [carrier, carrier + FOCUS_BEAT_HZ].map((f, ch) => { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(m, 0, ch); o.start(); return o; });
+    }, .035, 4);
+    F.beats.carrier = carrier;
+  } else if (!(live && S.focusBeats) && F.beats) { layerOff(F.beats); F.beats = null; }
+}
 
 // Precomputed MobileCLIP-S0 text embeddings (int8, base64) for the subjects Lathe can recognize.
 // Made once with the full-precision text model, so phones only download the image model.
@@ -1493,7 +1562,7 @@ function recipeTexture(kind, t, f) {
   if (kind === 'wind' && f.s === 0 && f.gs % (f.N * 6) === 0) wash(t, { a: 2.5, d: 4, gain: .018, freq: 700, toFreq: 2200, q: 1.2, pan: f.pan, rev: 1 });
   if (kind === 'woods') {
     if (f.s === 0 && f.gs % (f.N * 5) === 0) wash(t, { a: 3, d: 5, gain: .014, freq: 900, toFreq: 2600, q: 1, pan: f.pan, rev: 1 });
-    if (f.s === f.N / 2 && Math.random() < .12) birdCall(t + Math.random() * f.stepDur * 4, Math.random() * 1.6 - .8);
+    if (!S.focus && f.s === f.N / 2 && Math.random() < .12) birdCall(t + Math.random() * f.stepDur * 4, Math.random() * 1.6 - .8);
   }
   if (kind === 'fire' && Math.random() < .5) noiseHit(t + Math.random() * f.stepDur, { type: 'highpass', freq: 1800 + Math.random() * 3000, d: .004 + Math.random() * .01, vel: .3 + Math.random() * .6, gain: .1, pan: Math.random() - .5, rev: .2 });
 }
@@ -1504,7 +1573,7 @@ function recipeMood(r) {
   const chordOf = sec => { const d = prog[sec]; return [0, 2, 4, 6].map(k => r.root + deg(M.scale, d + k)); };
   const scaleNotes = []; for (let m = 24; m < 108; m++) if (M.scale.includes(((m - r.root) % 12 + 12) % 12)) scaleNotes.push(m);
   const snap = p => scaleNotes.reduce((a, b) => (Math.abs(b - p) < Math.abs(a - p) ? b : a));
-  const lo = r.root + (r.lead === 'musicbox' ? 12 : 24) - 3, hi = lo + 22;
+  const lo = r.root + (r.lead === 'musicbox' ? 12 : 24) - 3, hiWide = lo + 22, hiFocus = lo + 14;
   return {
     label: r.name, N: r.N, density: r.density, rev: r.rev, dly: r.dly, dlyFrac: r.N === 16 ? 3 / 16 : 3 / 8, recipe: r,
     blurb: r.text,
@@ -1524,12 +1593,13 @@ function recipeMood(r) {
       const s = f.s, N = this.N, ch = this.chord;
       if (r.bass === 'round' && s === 0) tone(t, freqOf(ch[0] - 12), { a: .02, d: 2.2, vel: .7, gain: .3, cutoff: 280, rev: .05 });
       if (r.bass === 'plucked' && (s === 0 || s === N / 2 || (f.dark < .1 && s === N * 3 / 4))) pluck(t, s === N / 2 ? ch[2] - 12 : ch[0] - 12, { vel: .6, gain: .5, dur: 1.6, damp: .993, bright: .3, cutoff: 520, rev: .1 });
-      if (r.rhythm === 'soft') { if (s === 0) kick(t, .4); if (s % (N / 4) === N / 8) noiseHit(t, { type: 'bandpass', freq: 4000, q: .7, d: .08, vel: .3 + f.L * .4, gain: .12, pan: .2, rev: .2 }); }
-      if (r.rhythm === 'shaker' && s % 2 === 0) noiseHit(t, { freq: 6500, d: .03, vel: .3 + f.L * .5, gain: .07, pan: -.2, rev: .1 });
+      if (r.rhythm === 'soft' && !S.focus) { if (s === 0) kick(t, .4); if (s % (N / 4) === N / 8) noiseHit(t, { type: 'bandpass', freq: 4000, q: .7, d: .08, vel: .3 + f.L * .4, gain: .12, pan: .2, rev: .2 }); }
+      if (r.rhythm === 'shaker' && !S.focus && s % 2 === 0) noiseHit(t, { freq: 6500, d: .03, vel: .3 + f.L * .5, gain: .07, pan: -.2, rev: .1 });
       if (r.texture) recipeTexture(r.texture, t, f);
       // melody: Magenta's phrases snapped to the recipe's key when they're ready, otherwise from the needle
       const ph = (S.polar === this.P && (r.wood ? S.polar.magWood : S.polar.mag)) || null;
-      const vel = clamp(.35 + f.L * .45 + (f.hit ? .15 : 0), .25, 1);
+      const hi = S.focus ? hiFocus : hiWide; // Focus: a narrower range, and no accents
+      const vel = S.focus ? clamp(.35 + f.L * .2, .3, .55) : clamp(.35 + f.L * .45 + (f.hit ? .15 : 0), .25, 1);
       if (ph) {
         const perTrack = 12 * N / PHRASE_STEPS, lr = Math.max(0, f.g - f.sec * PER_TRACK), idx = Math.floor(lr * N + 1e-6);
         const p = Math.min(perTrack - 1, Math.floor(idx / PHRASE_STEPS)), phrase = ph[f.sec * PHRASES_PER_TRACK + Math.floor(p * PHRASES_PER_TRACK / perTrack)];
@@ -1846,11 +1916,26 @@ function setMood(id) {
   if (id === 'magenta') prepMagenta();
   if (S.rec) { S.rec.mood = id; saveRec(S.rec); syncTitle(); }
   if (was) startTransport();
+  if (typeof focusSync === 'function') focusSync();
 }
 function syncButtons() {
   $('#playIcon').innerHTML = S.playing ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>' : '<path d="M7 4.5v15l13-7.5z"/>';
   $('#playBtn').setAttribute('aria-label', S.playing ? 'Pause' : 'Play');
-  $('#repeatBtn').setAttribute('aria-pressed', String(S.repeat));
+  $('#repeatBtn').setAttribute('aria-pressed', String(S.repeat || S.focus));
+  $('#repeatBtn').disabled = S.focus; $('#repeatBtn').title = S.focus ? 'Focus keeps repeating' : '';
+  syncFocus();
+}
+function syncFocus() {
+  $('#focusBtn').setAttribute('aria-pressed', String(S.focus));
+  $('#focusOpts').hidden = !S.focus;
+  $('#noiseBtn').setAttribute('aria-pressed', String(S.focusNoise));
+  $('#beatsBtn').setAttribute('aria-pressed', String(S.focusBeats));
+  $('#ft' + S.focusMins).checked = true;
+  const parts = [S.focus ? 'Plays calmly without stopping.' : 'Plays calmly without stopping, for studying.'];
+  if (S.focus && S.focusBeats) parts.push('Binaural beats need headphones.');
+  if (S.focus && S.focusMins) parts.push(`Stops in ${Math.max(1, Math.ceil(S.focusLeft / 60))} min.`);
+  $('#focusHint').textContent = parts.join(' ');
+  if (typeof focusSync === 'function') focusSync();
 }
 let wake = null;
 async function requestWake(on) {
@@ -1990,6 +2075,24 @@ deck.addEventListener('pointercancel', () => { tapStart = null; if (dragArm) { d
 $('#playBtn').addEventListener('click', () => (S.playing ? pause() : play()));
 $('#repeatBtn').addEventListener('click', () => { S.repeat = !S.repeat; syncButtons(); try { localStorage.setItem('lathe-repeat', S.repeat ? '1' : '0'); } catch (e) {} say(S.repeat ? 'Repeat on.' : 'Repeat off.'); });
 try { S.repeat = localStorage.getItem('lathe-repeat') === '1'; } catch (e) {}
+// Focus and its options are remembered on this device
+const saveFocus = () => { try { localStorage.setItem('lathe-focus', JSON.stringify({ on: S.focus, noise: S.focusNoise, beats: S.focusBeats, mins: S.focusMins })); } catch (e) {} };
+try { const f = JSON.parse(localStorage.getItem('lathe-focus') || 'null'); if (f) { S.focus = !!f.on; S.focusNoise = f.noise !== false; S.focusBeats = !!f.beats; S.focusMins = [0, 25, 50].includes(f.mins) ? f.mins : 0; S.focusLeft = S.focusMins * 60; } } catch (e) {}
+$('#focusBtn').addEventListener('click', () => { S.focus = !S.focus; S.focusLeft = S.focusMins * 60; saveFocus(); syncButtons(); say(S.focus ? 'Focus on.' : 'Focus off.'); });
+$('#noiseBtn').addEventListener('click', () => { S.focusNoise = !S.focusNoise; saveFocus(); syncFocus(); say(S.focusNoise ? 'Soft noise on.' : 'Soft noise off.'); });
+$('#beatsBtn').addEventListener('click', () => { S.focusBeats = !S.focusBeats; saveFocus(); syncFocus(); say(S.focusBeats ? 'Binaural beats on. Use headphones.' : 'Binaural beats off.'); });
+document.querySelectorAll('input[name=ftimer]').forEach(r => r.addEventListener('change', () => { S.focusMins = +r.value; S.focusLeft = S.focusMins * 60; saveFocus(); syncFocus(); }));
+// The timer counts down only while music plays, then fades out and pauses
+setInterval(() => {
+  if (!S.focus || !S.focusMins || !S.playing) return;
+  S.focusLeft -= 1;
+  if (S.focusLeft % 60 === 0) syncFocus();
+  if (S.focusLeft === 8 && A) { const t = A.ctx.currentTime; A.outVol.gain.setTargetAtTime(0.0001, t, 2.2); }
+  if (S.focusLeft <= 0) {
+    pause(); S.focusLeft = S.focusMins * 60;
+    syncFocus(); toast('Focus time is up.'); say('Focus time is up.');
+  }
+}, 1000);
 document.querySelectorAll('input[name=rpm]').forEach(r => r.addEventListener('change', () => setSpeed(r.value === '45' ? 45 : 100 / 3)));
 const seekEl = $('#seek');
 seekEl.addEventListener('input', () => { S.holding = true; cue(+seekEl.value); });
