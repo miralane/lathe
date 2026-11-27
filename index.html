@@ -373,9 +373,9 @@ details.more .inner { display: grid; gap: 14px; padding-top: 10px; }
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <div class="bar"><h2 id="sheetTitle">Share<span id="sheetName">this record</span></h2><button class="pill" type="button" id="sheetClose">Done</button></div>
     <div class="opt" id="linkOpt">
-      <h3>Send a link</h3>
-      <p>Anyone with the link hears this exact record, with its mood and speed. The picture travels inside the link, so nothing is uploaded.</p>
-      <div class="row"><button class="pill dark" type="button" id="shareLinkBtn">Share link</button><button class="pill" type="button" id="copyLinkBtn">Copy link</button></div>
+      <h3>Share Lathe</h3>
+      <p>Send a friend Lathe so they can cut records from their own pictures. To share this record’s sound, record a video below.</p>
+      <div class="row"><button class="pill dark" type="button" id="shareLinkBtn">Share Lathe</button><button class="pill" type="button" id="copyLinkBtn">Copy link</button></div>
     </div>
     <div class="opt" id="videoOpt">
       <h3>Record a video</h3>
@@ -2218,28 +2218,15 @@ function parseLink(hash) {
   let nm = 'Shared record'; try { nm = decodeURIComponent(name) || nm; } catch (e) {}
   return { id: 'shared', name: nm.slice(0, 40), mood: MOODS[mood] || /^r[0-3]$/.test(mood) ? mood : 'overtone', subject: { id: SUBJECTS[sid] ? sid : null, conf: null }, rpm: rpm === '45' ? 45 : 33, label: clamp(+label / 1000, .05, .8), song: 'data:image/jpeg;base64,' + std, created: Date.now(), shared: true, detail: false };
 }
-// A picture of the record to send with the link. Messages builds link previews from the page itself,
-// which never sees the record (it lives in the link), so the picture goes along as an image.
-function recordThumb(size = 720) {
-  const c = mkCanvas(size), x = c.getContext('2d'), src = S.faceSrc;
-  x.fillStyle = S.tint; x.fillRect(0, 0, size, size);
-  const d = size * .86, o = (size - d) / 2;
-  x.save(); x.beginPath(); x.arc(size / 2, size / 2, d / 2, 0, TAU); x.clip();
-  const sc = src.width / SQ; x.drawImage(src, (src.width - sc) / 2, (src.height - sc) / 2, sc, sc, o, o, d, d); x.restore();
-  x.fillStyle = 'rgba(17,17,17,.85)'; x.beginPath(); x.arc(size / 2, size / 2, size * .012, 0, TAU); x.fill();
-  return new Promise(res => c.toBlob(res, 'image/jpeg', .88));
-}
+// For now Share sends Lathe itself, so Messages shows the regular Lathe preview card.
+// (Record links carry the whole picture and run to ~11,000 characters, which looks alarming in a message.
+// songLink/parseLink stay so older record links still open; short record links can come later.)
+const appLink = () => location.origin + location.pathname;
 $('#shareLinkBtn').addEventListener('click', async () => {
-  const url = songLink(S.rec), words = `${S.rec.name}, a record cut with Lathe`;
-  if (navigator.share) {
-    // The link goes in the message text: Messages drops very long links passed as a separate URL
-    let file = null; try { const b = await recordThumb(); if (b) file = new File([b], `${slug()}.jpg`, { type: 'image/jpeg' }); } catch (e) {}
-    const withPic = file && navigator.canShare && navigator.canShare({ files: [file], text: 'x' }) ? { files: [file] } : {};
-    try { await navigator.share({ ...withPic, text: `${words}\n${url}` }); return; } catch (e) { if (e.name === 'AbortError') return; }
-  }
-  copyText(url);
+  if (navigator.share) { try { await navigator.share({ url: appLink() }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  copyText(appLink());
 });
-$('#copyLinkBtn').addEventListener('click', () => copyText(songLink(S.rec)));
+$('#copyLinkBtn').addEventListener('click', () => copyText(appLink()));
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Link copied'); } catch (e) { toast('Couldn’t copy. Try Share link instead.'); } }
 
 // ---------------------------------------------------------------- video recording
