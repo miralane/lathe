@@ -132,6 +132,22 @@ input[type=range] { width: 100%; accent-color: var(--accent); min-height: 28px; 
 .take { display: grid; gap: 10px; }
 .take video { width: 100%; max-width: 100%; border-radius: 12px; background: #000; aspect-ratio: 1; }
 
+.switch { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; }
+.switch input { appearance: none; -webkit-appearance: none; width: 44px; height: 26px; border-radius: 999px; background: var(--line); position: relative; margin: 0; cursor: pointer; transition: background .15s; flex: none; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::after { transform: translateX(18px); }
+.cam { position: absolute; inset: 0; border-radius: 22px; overflow: hidden; background: #000; }
+.cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam.mirror video { transform: scaleX(-1); }
+.guide { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at center, transparent 0 30%, rgba(0,0,0,.5) 30.4%); pointer-events: none; }
+.guide::before { content: ""; position: absolute; width: 60%; aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+.guide::after { content: ""; position: absolute; width: 22%; aspect-ratio: 1; border-radius: 50%; border: 1.5px dashed rgba(255,255,255,.7); }
+.count { font: 800 clamp(4rem, 18vw, 8rem)/1 var(--font-display); color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.6); z-index: 1; }
+.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .35s; }
+.flash.on { opacity: .85; transition: none; }
+.cam-status { margin: 0; font-weight: 500; }
+.tips { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; }
 details { border-top: 1px solid var(--line); padding-top: 14px; }
 summary { cursor: pointer; font-weight: 600; }
 details ul { margin: 10px 0 0; padding-left: 1.1em; color: var(--muted); display: grid; gap: 6px; max-width: 60ch; }
@@ -148,10 +164,14 @@ ol.steps { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
     <h1>Iris <span>Vinyl</span></h1>
     <p>Press your eye onto a record, then play it.</p>
   </div>
-  <div class="row">
-    <label class="btn primary" for="file" id="useEyeBtn">
+  <div class="row" id="eyeBtns">
+    <button class="btn primary" type="button" id="camBtn">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="4"/></svg>
-      Use a photo of my eye
+      Take a picture
+    </button>
+    <label class="btn" for="file" id="useEyeBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>
+      Choose a photo
     </label>
   </div>
 </header>
@@ -161,6 +181,11 @@ ol.steps { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
     <div class="deckwrap" id="deckwrap">
       <canvas id="deck" role="img" aria-label="A turntable. The record is a photo of an eye. Tap the record to drop the needle there."></canvas>
       <canvas id="align" hidden role="img" aria-label="Your photo with rings to line up on the iris and pupil."></canvas>
+      <div class="cam" id="camView" hidden>
+        <video id="cam" playsinline muted autoplay aria-label="Camera preview"></video>
+        <div class="guide" aria-hidden="true"><span class="count" id="camCount" hidden></span></div>
+        <div class="flash" id="camFlash"></div>
+      </div>
     </div>
     <p class="hint" id="hint">Tap anywhere on the record to drop the needle there, or drag the tonearm.</p>
   </section>
@@ -229,11 +254,13 @@ ol.steps { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
 
     <div class="group">
       <p class="label">Your eye</p>
+      <label class="switch" for="detail"><input type="checkbox" id="detail" checked><span>Bring out detail</span></label>
+      <p class="small muted" style="margin:0">Sharpens and boosts the texture inside the iris. It helps most with dark eyes and photos taken from farther away.</p>
       <div class="row">
         <button class="btn" id="realignBtn" type="button">Line up again</button>
         <button class="btn" id="sampleBtn" type="button">Use the sample eye</button>
       </div>
-      <p class="small muted" style="margin:0">Best photo: back camera, close up, bright daylight, no flash. Your photo never leaves this device.</p>
+      <p class="small muted" style="margin:0">Your photo never leaves this device.</p>
     </div>
 
     <details>
@@ -253,6 +280,7 @@ ol.steps { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
   <aside class="panel" id="alignPanel" hidden aria-label="Line up your eye">
     <div class="row">
       <button class="btn primary big" id="alignDone" type="button">Make my record</button>
+      <button class="btn" id="alignRetake" type="button" hidden>Retake</button>
       <button class="btn" id="alignCancel" type="button">Cancel</button>
     </div>
     <div class="group">
@@ -268,6 +296,41 @@ ol.steps { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
       <label class="slider" for="zoom"><span>Zoom</span><input type="range" id="zoom" min="1" max="6" step="0.01" value="1"></label>
       <label class="slider" for="irisSize"><span>Iris size</span><input type="range" id="irisSize" min="0.02" max="0.7" step="0.001" value="0.25"></label>
       <label class="slider" for="pupilSize"><span>Pupil size</span><input type="range" id="pupilSize" min="0.12" max="0.8" step="0.005" value="0.38"></label>
+    </div>
+  </aside>
+
+  <!-- Camera controls -->
+  <aside class="panel" id="camPanel" hidden aria-label="Camera">
+    <div class="row">
+      <button class="btn primary big" id="shootBtn" type="button">Take picture</button>
+      <button class="btn" id="camCancel" type="button">Cancel</button>
+    </div>
+    <p class="cam-status" id="camStatus" role="status">Starting the camera…</p>
+    <div class="group">
+      <p class="label" id="camWhichLabel">Camera</p>
+      <div class="seg" role="radiogroup" aria-labelledby="camWhichLabel">
+        <input type="radio" name="facing" id="faceBack" value="environment" checked><label for="faceBack">Back</label>
+        <input type="radio" name="facing" id="faceFront" value="user"><label for="faceFront">Front</label>
+      </div>
+    </div>
+    <div class="group">
+      <p class="label" id="camTimerLabel">Timer</p>
+      <div class="seg" role="radiogroup" aria-labelledby="camTimerLabel">
+        <input type="radio" name="timer" id="timer0" value="0"><label for="timer0">Off</label>
+        <input type="radio" name="timer" id="timer5" value="5" checked><label for="timer5">5 s</label>
+        <input type="radio" name="timer" id="timer10" value="10"><label for="timer10">10 s</label>
+      </div>
+      <label class="slider" for="camZoom" id="camZoomRow" hidden><span>Zoom</span><input type="range" id="camZoom" min="1" max="3" step="0.1" value="1"></label>
+      <label class="switch" for="torch" id="torchRow" hidden><input type="checkbox" id="torch"><span>Light</span></label>
+    </div>
+    <div class="group">
+      <p class="label">For a sharp iris</p>
+      <ul class="tips small muted">
+        <li>Use the back camera. It's much sharper than the front one.</li>
+        <li>Press Take picture, turn the phone around, and hold your eye about a hand's width from the lens. Beeps count down, then a high beep means hold still.</li>
+        <li>Face a bright window. Daylight brings out the texture in dark eyes. No flash.</li>
+        <li>Look straight into the lens and open wide. The app takes several shots and keeps the sharpest one.</li>
+      </ul>
     </div>
   </aside>
 </main>
@@ -494,6 +557,60 @@ function setEye(src, eye) {
   S.inner = OUTER * eye.pupilR / (eye.irisR * 1.08);
   S.polar = buildPolar(src, eye);
   renderFace();
+}
+// Crop to the iris, upscale small irises so the record stays crisp, and optionally boost texture.
+function prepEye(src, eye, enhance) {
+  const half = eye.irisR * 1.25, side = Math.round(clamp(half * 2, 720, 1400)), sc = side / (half * 2);
+  const c = document.createElement('canvas'); c.width = c.height = side;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = '#000'; x.fillRect(0, 0, side, side); x.imageSmoothingQuality = 'high';
+  const sx0 = Math.max(0, eye.cx - half), sy0 = Math.max(0, eye.cy - half);
+  const sx1 = Math.min(src.width, eye.cx + half), sy1 = Math.min(src.height, eye.cy + half);
+  if (sx1 > sx0 && sy1 > sy0) x.drawImage(src, sx0, sy0, sx1 - sx0, sy1 - sy0, (sx0 - (eye.cx - half)) * sc, (sy0 - (eye.cy - half)) * sc, (sx1 - sx0) * sc, (sy1 - sy0) * sc);
+  const e2 = { cx: side / 2, cy: side / 2, irisR: eye.irisR * sc, pupilR: eye.pupilR * sc };
+  if (enhance) enhanceCanvas(c, e2);
+  return { canvas: c, eye: e2 };
+}
+function boxBlur(src, w, h, r) {
+  const tmp = new Float32Array(src.length), out = new Float32Array(src.length), win = r * 2 + 1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w; let s = 0;
+    for (let k = -r; k <= r; k++) s += src[row + clamp(k, 0, w - 1)];
+    for (let xx = 0; xx < w; xx++) { tmp[row + xx] = s / win; s += src[row + Math.min(w - 1, xx + r + 1)] - src[row + Math.max(0, xx - r)]; }
+  }
+  for (let xx = 0; xx < w; xx++) {
+    let s = 0;
+    for (let k = -r; k <= r; k++) s += tmp[clamp(k, 0, h - 1) * w + xx];
+    for (let y = 0; y < h; y++) { out[y * w + xx] = s / win; s += tmp[Math.min(h - 1, y + r + 1) * w + xx] - tmp[Math.max(0, y - r) * w + xx]; }
+  }
+  return out;
+}
+function enhanceCanvas(c, e) {
+  const w = c.width, h = c.height, x = c.getContext('2d', { willReadFrequently: true });
+  const img = x.getImageData(0, 0, w, h), d = img.data, n = w * h, L = new Float32Array(n);
+  for (let i = 0; i < n; i++) L[i] = (.2126 * d[i * 4] + .7152 * d[i * 4 + 1] + .0722 * d[i * 4 + 2]) / 255;
+  // local contrast: subtract a wide blur, then a gentle sharpen
+  const rBig = Math.max(4, Math.round(e.irisR * .1));
+  const big = boxBlur(boxBlur(L, w, h, rBig), w, h, rBig);
+  const L1 = new Float32Array(n); for (let i = 0; i < n; i++) L1[i] = L[i] + 1.7 * (L[i] - big[i]);
+  const small = boxBlur(L1, w, h, 2); for (let i = 0; i < n; i++) L1[i] += .7 * (L1[i] - small[i]);
+  // stretch levels using only the iris ring
+  const vals = [];
+  for (let y = 0; y < h; y += 3) for (let xx = 0; xx < w; xx += 3) { const r = Math.hypot(xx - e.cx, y - e.cy); if (r > e.pupilR * 1.1 && r < e.irisR * .97) vals.push(L1[y * w + xx]); }
+  vals.sort((a, b) => a - b);
+  const q = p => vals.length ? vals[Math.floor(p * (vals.length - 1))] : p;
+  const lo = q(.02), hi = q(.985), span = Math.max(.03, hi - lo), gamma = q(.5) < lo + span * .45 ? .78 : 1;
+  for (let i = 0; i < n; i++) {
+    const v = .03 + .94 * Math.pow(clamp((L1[i] - lo) / span), gamma);
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], m = (r + g + b) / 3;
+    const ratio = Math.min(6, v / Math.max(L[i], .02)), satB = 1.3 * clamp(L[i] * 8); // no color boost in near-black noise
+    d[i * 4] = (m + (r - m) * satB) * ratio; d[i * 4 + 1] = (m + (g - m) * satB) * ratio; d[i * 4 + 2] = (m + (b - m) * satB) * ratio;
+  }
+  x.putImageData(img, 0, 0);
+}
+function applyEye() {
+  const p = prepEye(S.orig.src, S.orig.eye, $('#detail').checked);
+  setEye(p.canvas, p.eye);
 }
 
 // ---------------------------------------------------------------- audio engine
@@ -1174,30 +1291,75 @@ function guessCenter(src) {
   }
   return { cx: (bx + .5) / sc, cy: (by + .5) / sc };
 }
-function enterAlign(src, eye) {
+// Guess the iris size from the strongest dark-to-light step going left and right from the pupil
+// (the eyelids usually cover the top and bottom).
+function guessEye(src) {
+  const { cx, cy } = guessCenter(src), m = Math.min(src.width, src.height);
+  const n = 480, sc = n / Math.max(src.width, src.height), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(src.width * sc)); c.height = Math.max(1, Math.round(src.height * sc));
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height).data, w = c.width, h = c.height;
+  const lum = (px, py) => { const xi = Math.round(px), yi = Math.round(py); if (xi < 0 || yi < 0 || xi >= w || yi >= h) return null; const i = (yi * w + xi) * 4; return (d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11) / 255; };
+  const ccx = cx * sc, ccy = cy * sc, maxR = Math.floor(Math.min(w, h) * .35), prof = [];
+  for (let r = 0; r <= maxR; r++) {
+    let s = 0, k = 0;
+    for (const base of [0, Math.PI]) for (let a = -0.6; a <= 0.6; a += .1) { const v = lum(ccx + Math.cos(base + a) * r, ccy + Math.sin(base + a) * r); if (v != null) { s += v; k++; } }
+    prof.push(k ? s / k : prof[prof.length - 1] || 0);
+  }
+  let best = 0, bestR = 0;
+  for (let r = 4; r < prof.length - 3; r++) { const step = prof[r + 3] - prof[r - 3]; if (step > best) { best = step; bestR = r; } }
+  let irisR = bestR ? bestR / sc : m * .25;
+  irisR = clamp(irisR, m * .02, m * .45);
+  // refine the center: centroid of the dark iris pixels near the guess
+  let rx = ccx, ry = ccy;
+  if (bestR) {
+    const inside = prof.slice(0, bestR).reduce((a, b) => a + b, 0) / bestR, outside = prof[Math.min(prof.length - 1, bestR + 6)];
+    const thr = (inside + outside) / 2, rr = bestR * 1.2;
+    for (let it = 0; it < 3; it++) {
+      let sx = 0, sy = 0, k = 0;
+      for (let py = Math.floor(ry - rr); py <= ry + rr; py++) for (let px = Math.floor(rx - rr); px <= rx + rr; px++) {
+        if ((px - rx) ** 2 + (py - ry) ** 2 > rr * rr) continue; const v = lum(px, py); if (v != null && v < thr) { sx += px; sy += py; k++; }
+      }
+      if (k > 20) { rx = sx / k; ry = sy / k; }
+    }
+  }
+  return { cx: rx / sc, cy: ry / sc, irisR, pupilR: irisR * .38 };
+}
+const HINTS = {
+  deck: 'Tap anywhere on the record to drop the needle there, or drag the tonearm.',
+  align: 'Line up the rings on the iris and pupil, then choose Make my record.',
+  camera: 'Fit your iris inside the ring and your pupil inside the dashed circle.',
+};
+function setMode(mode) {
+  S.aligning = mode !== 'deck';
+  deck.hidden = mode !== 'deck'; alignCv.hidden = mode !== 'align'; $('#camView').hidden = mode !== 'camera';
+  $('#playPanel').hidden = mode !== 'deck'; $('#alignPanel').hidden = mode !== 'align'; $('#camPanel').hidden = mode !== 'camera';
+  $('#eyeBtns').hidden = mode !== 'deck';
+  $('#hint').textContent = HINTS[mode];
+}
+function enterAlign(src, eye, fromCamera = false) {
   pause(); if (rec) stopRec();
-  S.aligning = true;
   const m = Math.min(src.width, src.height);
-  Object.assign(AL, { src, ...(eye || { ...guessCenter(src), irisR: m * .25, pupilR: m * .25 * .38 }), zoom: 1, vcx: src.width / 2, vcy: src.height / 2 });
-  $('#zoom').value = 1; syncAlignSliders();
-  deck.hidden = true; alignCv.hidden = false; $('#playPanel').hidden = true; $('#alignPanel').hidden = false;
-  $('#hint').textContent = 'Line up the rings on the iris and pupil, then choose Make my record.';
-  $('#useEyeBtn').hidden = true;
+  void m;
+  Object.assign(AL, { src, ...(eye || guessEye(src)), zoom: 1, vcx: src.width / 2, vcy: src.height / 2 });
+  // start zoomed in when the iris is small in the frame
+  const z = clamp(.55 * Math.max(src.width, src.height) / (2.16 * AL.irisR), 1, 6);
+  AL.zoom = z; if (z > 1.001) { AL.vcx = AL.cx; AL.vcy = AL.cy; }
+  $('#zoom').value = z; syncAlignSliders();
+  $('#alignRetake').hidden = !fromCamera;
+  setMode('align');
   drawAlign(); $('#alignDone').focus({ preventScroll: true });
 }
 function exitAlign(apply) {
   if (apply) {
-    const eye = { cx: AL.cx, cy: AL.cy, irisR: AL.irisR, pupilR: AL.pupilR };
-    if (AL.src !== sample.canvas) S.userEye = { src: AL.src, eye };
-    setEye(AL.src, eye); syncSampleBtn();
+    S.orig = { src: AL.src, eye: { cx: AL.cx, cy: AL.cy, irisR: AL.irisR, pupilR: AL.pupilR } };
+    if (AL.src !== sample.canvas) S.userEye = S.orig;
+    applyEye(); syncSampleBtn();
     S.groove = 0; S.atRest = true; S.armR = REST; S.theta = 0;
     $('#noteTxt').textContent = 'New record ready'; $('#colorTxt').textContent = 'Press Play to hear your eye.';
     say('Your record is ready. Press Play.');
   }
-  S.aligning = false;
-  deck.hidden = false; alignCv.hidden = true; $('#playPanel').hidden = false; $('#alignPanel').hidden = true;
-  $('#hint').textContent = 'Tap anywhere on the record to drop the needle there, or drag the tonearm.';
-  $('#useEyeBtn').hidden = false;
+  setMode('deck');
   $('#playBtn').focus({ preventScroll: true });
 }
 function viewScale() { return G.S / Math.max(AL.src.width, AL.src.height) * AL.zoom; }
@@ -1273,13 +1435,16 @@ $('#irisSize').addEventListener('input', e => { const ratio = AL.pupilR / AL.iri
 $('#pupilSize').addEventListener('input', e => { AL.pupilR = +e.target.value * AL.irisR; clampAlign(); drawAlign(); });
 $('#alignDone').addEventListener('click', () => exitAlign(true));
 $('#alignCancel').addEventListener('click', () => exitAlign(false));
-$('#realignBtn').addEventListener('click', () => enterAlign(S.src, S.eye));
+$('#alignRetake').addEventListener('click', () => openCamera());
+$('#realignBtn').addEventListener('click', () => enterAlign(S.orig.src, S.orig.eye));
+$('#detail').addEventListener('change', e => { try { localStorage.setItem('iris-vinyl-detail', e.target.checked ? '1' : '0'); } catch (err) {} applyEye(); say(e.target.checked ? 'Detail boost on.' : 'Detail boost off.'); });
+try { if (localStorage.getItem('iris-vinyl-detail') === '0') $('#detail').checked = false; } catch (e) {}
 // The sample and your own eye can be swapped back and forth without losing your line-up.
-function syncSampleBtn() { $('#sampleBtn').textContent = (S.src === sample.canvas && S.userEye) ? 'Back to my eye' : 'Use the sample eye'; }
+function syncSampleBtn() { $('#sampleBtn').textContent = (S.orig.src === sample.canvas && S.userEye) ? 'Back to my eye' : 'Use the sample eye'; }
 $('#sampleBtn').addEventListener('click', () => {
   pause();
-  const mine = S.src === sample.canvas && S.userEye;
-  if (mine) setEye(S.userEye.src, S.userEye.eye); else setEye(sample.canvas, sample.eye);
+  const mine = S.orig.src === sample.canvas && S.userEye;
+  S.orig = mine ? S.userEye : { src: sample.canvas, eye: sample.eye }; applyEye();
   S.groove = 0; S.atRest = true; syncSampleBtn();
   say(mine ? 'Your eye is back on the turntable.' : 'Sample eye loaded. Your own eye is kept; choose Back to my eye to return.');
 });
@@ -1292,22 +1457,133 @@ $('#file').addEventListener('change', async e => {
     let img;
     try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
     catch (err) { img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); }); }
-    const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight, sc = Math.min(1, 1600 / Math.max(w, h));
+    const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight, sc = Math.min(1, 3200 / Math.max(w, h));
     const c = document.createElement('canvas'); c.width = Math.round(w * sc); c.height = Math.round(h * sc);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     enterAlign(c, null);
   } catch (err) { toast('That photo couldn’t be opened. Try a JPG or PNG.'); }
 });
 
+// ---------------------------------------------------------------- camera
+const CAM = { stream: null, facing: 'environment', busy: false, lightTimer: null, cancel: false };
+const camVideo = $('#cam'), camStatus = $('#camStatus');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function beep(freq, dur = .09, vol = .25) {
+  initAudio(); const { ctx } = A, o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+  o.frequency.value = freq; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + .005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + .02);
+}
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can’t open the camera. Use Choose a photo instead.'); return; }
+  pause(); if (rec) stopRec();
+  initAudio(); // unlock sound for the countdown beeps while we still have the tap
+  setMode('camera'); $('#shootBtn').focus({ preventScroll: true });
+  await startStream();
+}
+function stopStream() {
+  clearInterval(CAM.lightTimer); CAM.lightTimer = null;
+  if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop());
+  CAM.stream = null; camVideo.srcObject = null;
+}
+async function startStream() {
+  stopStream();
+  camStatus.textContent = 'Starting the camera…'; $('#shootBtn').disabled = true;
+  try {
+    CAM.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: CAM.facing }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+  } catch (e) {
+    camStatus.textContent = e && e.name === 'NotAllowedError'
+      ? 'Camera access is blocked. Allow the camera for this site in your browser settings, or cancel and use Choose a photo.'
+      : 'The camera couldn’t start. Cancel and use Choose a photo instead.';
+    return;
+  }
+  if ($('#camPanel').hidden) { stopStream(); return; } // cancelled while starting
+  camVideo.srcObject = CAM.stream; await camVideo.play().catch(() => {});
+  $('#camView').classList.toggle('mirror', CAM.facing === 'user');
+  const track = CAM.stream.getVideoTracks()[0], caps = track.getCapabilities ? track.getCapabilities() : {}, set = track.getSettings ? track.getSettings() : {};
+  const zr = $('#camZoomRow'), zi = $('#camZoom');
+  if (caps.zoom && caps.zoom.max > caps.zoom.min) { zi.min = caps.zoom.min; zi.max = Math.min(caps.zoom.max, 10); zi.step = caps.zoom.step || .1; zi.value = set.zoom || caps.zoom.min; zr.hidden = false; } else zr.hidden = true;
+  $('#torchRow').hidden = !caps.torch; $('#torch').checked = false;
+  $('#shootBtn').disabled = false;
+  camStatus.textContent = 'Fit your iris inside the ring.';
+  CAM.lightTimer = setInterval(checkLight, 700);
+}
+// center square of the frame, as shown in the guide ring
+function guideBox() { const vw = camVideo.videoWidth, vh = camVideo.videoHeight, m = Math.min(vw, vh), r = m * .3; return { cx: vw / 2, cy: vh / 2, r }; }
+const probe = document.createElement('canvas'), pctx = probe.getContext('2d', { willReadFrequently: true });
+function probeGuide(size = 96) {
+  const g = guideBox(); probe.width = probe.height = size;
+  pctx.drawImage(camVideo, g.cx - g.r, g.cy - g.r, g.r * 2, g.r * 2, 0, 0, size, size);
+  const d = pctx.getImageData(0, 0, size, size).data, L = new Float32Array(size * size);
+  for (let i = 0; i < L.length; i++) L[i] = (.2126 * d[i * 4] + .7152 * d[i * 4 + 1] + .0722 * d[i * 4 + 2]) / 255;
+  let sum = 0; for (const v of L) sum += v;
+  let lap = 0, lap2 = 0, k = 0;
+  for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) { const i = y * size + x, v = 4 * L[i] - L[i - 1] - L[i + 1] - L[i - size] - L[i + size]; lap += v; lap2 += v * v; k++; }
+  return { light: sum / L.length, sharp: lap2 / k - (lap / k) ** 2 };
+}
+function checkLight() {
+  if (CAM.busy || !camVideo.videoWidth) return;
+  const { light } = probeGuide(48);
+  camStatus.textContent = light < .16 ? 'It’s dark. Move closer to a window for a sharper iris.' : 'Fit your iris inside the ring.';
+}
+async function shoot() {
+  if (CAM.busy || !camVideo.videoWidth) return;
+  CAM.busy = true; CAM.cancel = false; $('#shootBtn').disabled = true;
+  const secs = +document.querySelector('input[name=timer]:checked').value, count = $('#camCount');
+  for (let n = secs; n > 0; n--) {
+    if (CAM.cancel) break;
+    count.textContent = n; count.hidden = false; camStatus.textContent = `Taking pictures in ${n}…`; beep(n <= 3 ? 880 : 660);
+    await wait(1000);
+  }
+  count.hidden = true;
+  if (CAM.cancel) { CAM.busy = false; return; }
+  camStatus.textContent = 'Hold still…'; beep(1320, .18, .3);
+  // burst: keep the sharpest frame inside the guide ring
+  let best = null, bestScore = -1;
+  for (let i = 0; i < 7 && !CAM.cancel; i++) {
+    const { sharp } = probeGuide(160);
+    if (sharp > bestScore) {
+      bestScore = sharp;
+      const vw = camVideo.videoWidth, vh = camVideo.videoHeight, sc = Math.min(1, 3200 / Math.max(vw, vh));
+      const c = best || document.createElement('canvas'); c.width = Math.round(vw * sc); c.height = Math.round(vh * sc);
+      const x = c.getContext('2d'); x.save();
+      if (CAM.facing === 'user') { x.translate(c.width, 0); x.scale(-1, 1); }
+      x.drawImage(camVideo, 0, 0, c.width, c.height); x.restore();
+      best = c; best._g = guideBox(); best._sc = sc;
+    }
+    await wait(130);
+  }
+  CAM.busy = false;
+  if (CAM.cancel || !best) return;
+  const fl = $('#camFlash'); fl.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => fl.classList.remove('on')));
+  beep(990, .06, .2);
+  await wait(250);
+  stopStream();
+  const g = best._g, sc = best._sc;
+  enterAlign(best, { cx: g.cx * sc, cy: g.cy * sc, irisR: g.r * sc, pupilR: g.r * sc * .37 }, true);
+  say('Picture taken. Check the rings, then choose Make my record.');
+}
+function closeCamera() { CAM.cancel = true; $('#camCount').hidden = true; stopStream(); setMode('deck'); $('#camBtn').focus({ preventScroll: true }); }
+$('#camBtn').addEventListener('click', openCamera);
+$('#shootBtn').addEventListener('click', shoot);
+$('#camCancel').addEventListener('click', closeCamera);
+document.querySelectorAll('input[name=facing]').forEach(r => r.addEventListener('change', () => { CAM.facing = r.value; startStream(); }));
+$('#camZoom').addEventListener('input', e => { const t = CAM.stream && CAM.stream.getVideoTracks()[0]; if (t) t.applyConstraints({ advanced: [{ zoom: +e.target.value }] }).catch(() => {}); });
+$('#torch').addEventListener('change', e => { const t = CAM.stream && CAM.stream.getVideoTracks()[0]; if (t) t.applyConstraints({ advanced: [{ torch: e.target.checked }] }).catch(() => {}); });
+document.addEventListener('visibilitychange', () => {
+  if ($('#camPanel').hidden) return;
+  if (document.hidden) { CAM.cancel = true; stopStream(); } else startStream();
+});
+if (window.claude && typeof window.claude.use === 'function') { $('#camBtn').hidden = true; $('#useEyeBtn').classList.add('primary'); } // the claude.ai preview can't use the camera; Choose a photo still offers it on phones
+
 // ---------------------------------------------------------------- boot
 document.addEventListener('visibilitychange', () => { if (!document.hidden && A && A.ctx.state !== 'running' && S.needleDown) A.ctx.resume(); });
 new ResizeObserver(() => layout()).observe($('#deckwrap'));
 layout();
-const sample = makeSampleEye(); setEye(sample.canvas, sample.eye);
+const sample = makeSampleEye(); S.orig = { src: sample.canvas, eye: sample.eye }; applyEye();
 syncButtons();
 requestAnimationFrame(frame);
 // test hook
-window.__iris = { S, sch, MOODS, get A() { return A; } };
+window.__iris = { S, sch, MOODS, CAM, shoot, setMode, get A() { return A; } };
 })();
 </script>
 
